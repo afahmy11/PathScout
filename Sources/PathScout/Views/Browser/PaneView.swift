@@ -63,19 +63,84 @@ struct TabStrip: View {
                     }
                     .disabled(pane.tabs.count < 2)
                 }
-                .dropDestination(for: URL.self) { urls, _ in model.handleDrop(urls, into: tab.url) }
+                // Drag a tab to reorder it, or onto the other pane's tabs to move it there.
+                .onDrag {
+                    model.draggedTabID = tab.id
+                    return NSItemProvider(object: "pathscout-tab:\(tab.id.uuidString)" as NSString)
+                }
+                .onDrop(of: [.plainText, .fileURL], delegate: TabDropDelegate(model: model, pane: pane, target: tab))
             }
             Button { pane.addTab() } label: {
                 Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
-                    .frame(width: 22, height: 20)
+                    .frame(width: 22, height: 18)
             }
             .buttonStyle(.borderless)
             .help("New Tab")
-            Spacer(minLength: 0)
+            // Dropping a tab on the empty part of the strip moves it to the end.
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .onDrop(of: [.plainText], delegate: TabDropDelegate(model: model, pane: pane, target: nil))
         }
         .padding(.horizontal, 4)
-        .frame(height: 28)
+        .frame(height: 24)
         .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// Drops on a tab: tab drags reorder (live within a pane, on drop across panes); file drags
+/// move/copy into that tab's folder.
+struct TabDropDelegate: DropDelegate {
+    let model: WindowModel
+    let pane: PaneModel
+    /// The tab under the pointer; nil for the empty end of the tab strip.
+    let target: BrowserTab?
+
+    private func isTabDrag(_ info: DropInfo) -> Bool {
+        model.draggedTabID != nil && info.hasItemsConforming(to: [.plainText]) && !info.hasItemsConforming(to: [.fileURL])
+    }
+
+    func validateDrop(info: DropInfo) -> Bool {
+        isTabDrag(info) || (target != nil && info.hasItemsConforming(to: [.fileURL]))
+    }
+
+    func dropEntered(info: DropInfo) {
+        guard isTabDrag(info), let id = model.draggedTabID, let target, target.id != id,
+              pane.tabs.contains(where: { $0.id == id }) else { return }
+        withAnimation(.easeOut(duration: 0.15)) { model.moveTab(id, to: pane, at: target.id) }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        if isTabDrag(info) { return DropProposal(operation: .move) }
+        return DropProposal(operation: NSEvent.modifierFlags.contains(.option) ? .copy : .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        if isTabDrag(info), let id = model.draggedTabID {
+            model.draggedTabID = nil
+            if !pane.tabs.contains(where: { $0.id == id }) || target == nil {
+                withAnimation(.easeOut(duration: 0.15)) { model.moveTab(id, to: pane, at: target?.id) }
+            }
+            return true
+        }
+        guard let target else { return false }
+        let providers = info.itemProviders(for: [.fileURL])
+        guard !providers.isEmpty else { return false }
+        let group = DispatchGroup()
+        var urls: [URL] = []
+        let lock = NSLock()
+        for provider in providers {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url { lock.lock(); urls.append(url); lock.unlock() }
+                group.leave()
+            }
+        }
+        let folder = target.url
+        group.notify(queue: .main) {
+            MainActor.assumeIsolated { _ = model.handleDrop(urls, into: folder) }
+        }
+        return true
     }
 }
 
@@ -104,7 +169,7 @@ struct TabButton: View {
         .font(.system(size: 12, weight: selected ? .medium : .regular))
         .foregroundStyle(selected ? .primary : .secondary)
         .padding(.horizontal, 8)
-        .frame(minWidth: 80, maxWidth: 220, minHeight: 22)
+        .frame(minWidth: 80, maxWidth: 220, minHeight: 19)
         .background(
             RoundedRectangle(cornerRadius: 6)
                 .fill(selected ? Color(nsColor: .controlBackgroundColor) : Color.primary.opacity(hovering ? 0.06 : 0))

@@ -74,6 +74,8 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        // Path Finder's sidebar: small rows, grey monochrome icons.
+        .environment(\.sidebarRowSize, .small)
         .dropDestination(for: URL.self) { urls, _ in
             let folders = urls.map(\.normalizedFileURL).filter(dirExists)
             folders.forEach(store.addFavorite)
@@ -113,6 +115,7 @@ struct SidebarRow: View {
         } icon: {
             // Path Finder's sidebar uses monochrome glyphs ("color icons" off).
             Image(systemName: Icons.sidebarSymbol(for: url))
+                .foregroundStyle(.secondary)
         }
     }
 }

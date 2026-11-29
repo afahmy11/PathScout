@@ -597,7 +597,7 @@ struct DropStackModule: View {
                                 Text(url.deletingLastPathComponent().tildePath).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
-                        .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+                        .onDrag { ListBrowser.dragProvider(url) }
                         .contextMenu {
                             Button("Reveal in Finder") { model.revealInFinder([url]) }
                             Button("Remove from Stack") { model.dropStack.removeAll { $0 == url } }

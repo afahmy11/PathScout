@@ -94,6 +94,23 @@ enum Debug {
             }
             return
         }
+        if args.contains("--dump-rows") {
+            // Prints the row metrics of every table/outline in the window (list views, sidebar).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated {
+                    func walk(_ v: NSView) {
+                        if let t = v as? NSTableView, t.numberOfRows > 0 {
+                            let r = t.rect(ofRow: 0)
+                            print("rows: \(type(of: t)) rows=\(t.numberOfRows) rowHeight=\(t.rowHeight) firstRow=\(r.height) style=\(t.rowSizeStyle.rawValue) spacing=\(t.intercellSpacing.height) width=\(Int(t.bounds.width))")
+                        }
+                        v.subviews.forEach(walk)
+                    }
+                    NSApp.windows.filter(\.isVisible).compactMap(\.contentView).forEach(walk)
+                    fflush(stdout)
+                    exit(0)
+                }
+            }
+        }
         if args.contains("--dump-menu") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 MainActor.assumeIsolated {

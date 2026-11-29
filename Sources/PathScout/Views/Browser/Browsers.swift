@@ -16,19 +16,20 @@ struct ListBrowser: View {
                     expanded: tab.isExpanded(item),
                     dimmed: item.isHidden || model.cutURLs.contains(item.url),
                     toggle: { tab.toggleExpanded(item) })
+                .compactRow()
             }
             .width(min: 160, ideal: 300)
             .customizationID("name")
             .disabledCustomizationBehavior(.visibility)
 
             TableColumn("Date Modified", value: \.modified) { item in
-                CellText(Fmt.listDate(item.modified))
+                CellText(Fmt.listDate(item.modified)).compactRow()
             }
             .width(min: 110, ideal: 146)
             .customizationID("modified")
 
             TableColumn("Kind", value: \.kind, comparator: .localizedStandard) { item in
-                CellText(item.kind)
+                CellText(item.kind).compactRow()
             }
             .width(min: 80, ideal: 160)
             .customizationID("kind")
@@ -37,12 +38,13 @@ struct ListBrowser: View {
                 CellText(sizeText(item))
                     .monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .trailing)
+                    .compactRow()
             }
             .width(min: 60, ideal: 101)
             .customizationID("size")
 
             TableColumn("Date Created", value: \.created) { item in
-                CellText(Fmt.listDate(item.created))
+                CellText(Fmt.listDate(item.created)).compactRow()
             }
             .width(min: 110, ideal: 160)
             .customizationID("created")
@@ -50,7 +52,7 @@ struct ListBrowser: View {
         } rows: {
             ForEach(tab.listRows) { item in
                 TableRow(item)
-                    .itemProvider { NSItemProvider(contentsOf: item.url) }
+                    .itemProvider { Self.dragProvider(item.url) }
                     .dropDestination(for: URL.self) { urls in
                         _ = model.handleDrop(urls, into: item.expandable ? item.browseURL : item.url.deletingLastPathComponent())
                     }
@@ -94,11 +96,31 @@ struct ListBrowser: View {
             return handled ? .handled : .ignored
         }
         .filePasteboardCommands(model: model, tab: tab)
-        .dropDestination(for: URL.self) { urls, _ in model.handleDrop(urls, into: tab.url) }
+        // Path Finder's compact list rows (about 18 pt instead of macOS 26's 24–26 pt).
+        .environment(\.defaultMinListRowHeight, 18)
+        .background(OutlineDropFixer(
+            targetForRow: { row in
+                let rows = tab.listRows
+                guard rows.indices.contains(row) else { return nil }
+                let item = rows[row]
+                return item.expandable
+                    ? ListDropTarget(folder: item.browseURL, highlightsRow: true)
+                    : ListDropTarget(folder: item.url.deletingLastPathComponent(), highlightsRow: false)
+            },
+            currentFolder: { tab.url },
+            perform: { urls, folder in model.handleDrop(urls, into: folder) }))
         .onChange(of: columns) { _, value in ListColumnsStore.save(value) }
         .onReceive(NotificationCenter.default.publisher(for: ListColumnsStore.resetNotification)) { _ in
             columns = TableColumnCustomization<FileItem>()
         }
+    }
+
+    /// Drags carry a plain file reference (not a file promise), so Finder and the other pane move
+    /// or copy the real file instead of receiving a promised copy.
+    static func dragProvider(_ url: URL) -> NSItemProvider {
+        let provider = NSItemProvider(object: url as NSURL)
+        provider.suggestedName = url.lastPathComponent
+        return provider
     }
 
     private func sizeText(_ item: FileItem) -> String {
@@ -127,7 +149,7 @@ struct OutlineNameCell: View {
                         .foregroundStyle(.secondary)
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                         .animation(.easeOut(duration: 0.12), value: expanded)
-                        .frame(width: 14, height: 16)
+                        .frame(width: 14, height: 14)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -138,7 +160,7 @@ struct OutlineNameCell: View {
             // Folder aliases show the original folder's icon with an alias arrow, like Finder.
             Image(nsImage: Icons.icon(item.aliasTargetIsFolder ? (item.aliasTarget ?? item.url) : item.url))
                 .resizable()
-                .frame(width: 18, height: 18)
+                .frame(width: 16, height: 16)
                 .overlay(alignment: .bottomLeading) {
                     if item.aliasTargetIsFolder {
                         Image(systemName: "arrow.up.forward.square.fill")
@@ -160,6 +182,11 @@ struct OutlineNameCell: View {
         let base = Font.system(size: 13, weight: item.expandable ? .bold : .regular)
         return item.isAlias || item.isSymlink ? base.italic() : base
     }
+}
+
+extension View {
+    /// Cancels the extra vertical padding macOS 26 gives table rows, for Path Finder's 18 pt rows.
+    func compactRow() -> some View { padding(.vertical, -3) }
 }
 
 /// Plain cell text (Path Finder draws dates, kinds and sizes in the normal text colour).
@@ -200,7 +227,7 @@ struct IconBrowser: View {
                         dimmed: item.isHidden || model.cutURLs.contains(item.url)
                     )
                     .onTapGesture { click(item) }
-                    .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
+                    .onDrag { ListBrowser.dragProvider(item.url) }
                     .dropDestination(for: URL.self) { urls, _ in
                         model.handleDrop(urls, into: item.expandable ? item.browseURL : tab.url)
                     }
@@ -396,7 +423,7 @@ struct ColumnList: View {
                 }
                 .opacity(item.isHidden || model.cutURLs.contains(item.url) ? 0.5 : 1)
                 .tag(item.url)
-                .onDrag { NSItemProvider(contentsOf: item.url) ?? NSItemProvider() }
+                .onDrag { ListBrowser.dragProvider(item.url) }
             }
         }
         .listStyle(.plain)

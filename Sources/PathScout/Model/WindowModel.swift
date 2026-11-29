@@ -158,6 +158,15 @@ final class WindowModel {
                     }
                 }
             }
+            if let i = CommandLine.arguments.firstIndex(of: "--test-drop"), i + 3 < CommandLine.arguments.count {
+                let a = CommandLine.arguments
+                let maskName = i + 4 < a.count && !a[i + 4].hasPrefix("--") ? a[i + 4] : "copy"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    MainActor.assumeIsolated {
+                        DebugDrop.run(source: a[i + 1], targetName: a[i + 2], mode: a[i + 3], maskName: maskName, model: self)
+                    }
+                }
+            }
             if let sheetName = opts.sheet { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { self.openDebugSheet(sheetName) } } }
         }
     }
@@ -195,6 +204,32 @@ final class WindowModel {
     func matchOtherPane() {
         guard dualPane else { return }
         otherTab.navigate(to: activeTab.url)
+    }
+
+    /// Tab being dragged in a tab strip (tab drags carry only an opaque marker string).
+    @ObservationIgnored var draggedTabID: UUID?
+
+    /// Moves a tab within its pane (to `targetID`'s place) or into another pane (before `targetID`,
+    /// or at the end when nil). A pane's last tab can't be moved out.
+    func moveTab(_ id: UUID, to dest: PaneModel, at targetID: UUID?) {
+        guard let source = panes.first(where: { $0.tabs.contains { $0.id == id } }),
+              let from = source.tabs.firstIndex(where: { $0.id == id }) else { return }
+        if source === dest {
+            if let targetID {
+                guard targetID != id, let to = dest.tabs.firstIndex(where: { $0.id == targetID }) else { return }
+                dest.tabs.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+            } else {
+                dest.tabs.append(dest.tabs.remove(at: from))
+            }
+            return
+        }
+        guard source.tabs.count > 1 else { return }
+        let tab = source.tabs.remove(at: from)
+        if source.selectedTabID == id { source.selectedTabID = source.tabs[min(from, source.tabs.count - 1)].id }
+        let to = targetID.flatMap { t in dest.tabs.firstIndex { $0.id == t } } ?? dest.tabs.count
+        dest.tabs.insert(tab, at: to)
+        dest.selectedTabID = tab.id
+        if dualPane, let index = panes.firstIndex(where: { $0 === dest }) { activePaneIndex = index }
     }
 
     func closeTabOrWindow() {

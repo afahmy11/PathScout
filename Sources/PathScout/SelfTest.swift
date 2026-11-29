@@ -229,6 +229,29 @@ enum SelfTest {
             check("outline: collapse hides children", !tab.listRows.contains { $0.name == "inner.txt" } && tab.listRows.count == 5)
         }
 
+        // Tab reordering
+        await MainActor.run {
+            let m = WindowModel()
+            m.dualPane = true
+            let left = m.panes[0], right = m.panes[1]
+            left.tabs = [BrowserTab(url: a), BrowserTab(url: b), BrowserTab(url: c)]
+            right.tabs = [BrowserTab(url: d)]
+            right.selectedTabID = right.tabs[0].id
+            let (ta, tb, tc) = (left.tabs[0], left.tabs[1], left.tabs[2])
+            left.selectedTabID = ta.id
+            m.moveTab(tc.id, to: left, at: ta.id)
+            check("tabs: drag last tab onto first", left.tabs.map(\.id) == [tc.id, ta.id, tb.id])
+            m.moveTab(tc.id, to: left, at: tb.id)
+            check("tabs: drag first tab onto last", left.tabs.map(\.id) == [ta.id, tb.id, tc.id])
+            m.moveTab(ta.id, to: left, at: nil)
+            check("tabs: drop on empty strip moves to end", left.tabs.map(\.id) == [tb.id, tc.id, ta.id])
+            m.moveTab(tb.id, to: right, at: nil)
+            check("tabs: move to other pane", left.tabs.count == 2 && right.tabs.last?.id == tb.id && right.selectedTabID == tb.id)
+            m.moveTab(right.tabs[0].id, to: left, at: nil)
+            m.moveTab(right.tabs[0].id, to: left, at: nil)
+            check("tabs: a pane keeps its last tab", right.tabs.count == 1)
+        }
+
         // macOS Services
         await MainActor.run {
             let all = SystemServices.all()
