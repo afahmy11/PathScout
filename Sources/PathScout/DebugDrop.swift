@@ -130,8 +130,15 @@ enum DebugMenu {
             print("test-menu: no list outline view"); exit(1)
         }
         print("test-menu: data source \(type(of: outline.dataSource as Any)) delegate \(type(of: outline.delegate as Any))")
-        guard let r = model.activeTab.listRows.firstIndex(where: { $0.name == rowName }) else {
+        // "a,b,c" selects those rows first and right-clicks the first (a multi-item menu).
+        let names = rowName.split(separator: ",").map(String.init)
+        let tab = model.activeTab
+        guard let r = tab.listRows.firstIndex(where: { $0.name == names[0] }) else {
             print("test-menu: no row \(rowName)"); exit(1)
+        }
+        if names.count > 1 {
+            tab.selection = Set(tab.listRows.filter { names.contains($0.name) }.map(\.url))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         }
         let rect = outline.rect(ofRow: r)
         let point = outline.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
@@ -140,6 +147,10 @@ enum DebugMenu {
         let menu = outline.menu(for: event)
         menu?.update()
         print("test-menu: \(menu.map { "\($0.items.count) items: " + $0.items.map { $0.isSeparatorItem ? "—" : $0.title }.joined(separator: " | ") } ?? "NO MENU")")
+        if let sub = menu?.items.first(where: { $0.title == "Open With" })?.submenu {
+            sub.update()
+            print("test-menu: Open With: " + sub.items.map { $0.isSeparatorItem ? "—" : $0.title }.joined(separator: " | "))
+        }
         fflush(stdout)
         exit(0)
     }

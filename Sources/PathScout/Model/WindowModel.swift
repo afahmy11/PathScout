@@ -365,8 +365,9 @@ final class WindowModel {
         otherTab.navigate(to: url)
     }
 
-    func open(_ url: URL, withApplication app: URL) {
-        NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    func open(_ urls: [URL], withApplication app: URL) {
+        guard !urls.isEmpty else { return }
+        NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 
     func revealInFinder(_ urls: [URL]? = nil) {

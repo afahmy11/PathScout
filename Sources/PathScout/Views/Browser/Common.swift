@@ -139,15 +139,13 @@ struct FileContextMenu: View {
         let folder = single && isBrowsableFolder(first)
 
         Button("Open") { model.open(urls) }
+        OpenWithMenu(model: model, urls: urls)
         if folder {
             Button("Open in New Tab") { model.openInNewTab(urls) }
             Button("Browse in Other Pane") { model.openInOtherPane(first) }
         }
-        if single && !folder {
-            OpenWithMenu(model: model, url: first)
-            if FileContent.kind(of: first) == .text {
-                Button("Edit Text") { model.beginEditing(first) }
-            }
+        if single && !folder && FileContent.kind(of: first) == .text {
+            Button("Edit Text") { model.beginEditing(first) }
         }
         Button("Quick Look") { model.quickLook(urls) }
         // macOS sharing services (AirDrop, Mail, Messages, Notes…) as a Share submenu, like Finder.
@@ -200,15 +198,18 @@ struct FileContextMenu: View {
     }
 }
 
+/// "Open With": the applications that can open every selected item (the default app of the first
+/// item first), then "Other…" to pick any application.
 struct OpenWithMenu: View {
     let model: WindowModel
-    let url: URL
+    let urls: [URL]
 
     var body: some View {
         Menu("Open With") {
-            ForEach(Self.applications(for: url), id: \.self) { app in
+            let apps = Self.applications(for: urls)
+            ForEach(apps, id: \.self) { app in
                 Button {
-                    model.open(url, withApplication: app)
+                    model.open(urls, withApplication: app)
                 } label: {
                     Label {
                         Text(FileManager.default.displayName(atPath: app.path))
@@ -217,21 +218,24 @@ struct OpenWithMenu: View {
                     }
                 }
             }
-            Divider()
+            if !apps.isEmpty { Divider() }
             Button("Other…") {
-                if let app = Panels.chooseApplication() { model.open(url, withApplication: app) }
+                if let app = Panels.chooseApplication() { model.open(urls, withApplication: app) }
             }
         }
     }
 
-    static func applications(for url: URL) -> [URL] {
+    static func applications(for urls: [URL]) -> [URL] {
+        guard let first = urls.first else { return [] }
+        let others = urls.dropFirst().prefix(50).map { Set(NSWorkspace.shared.urlsForApplications(toOpen: $0).map(\.path)) }
+        func opensAll(_ app: URL) -> Bool { others.allSatisfy { $0.contains(app.path) } }
         var seen = Set<String>()
         var out: [URL] = []
-        if let preferred = NSWorkspace.shared.urlForApplication(toOpen: url) {
+        if let preferred = NSWorkspace.shared.urlForApplication(toOpen: first), opensAll(preferred) {
             out.append(preferred)
             seen.insert(preferred.path)
         }
-        for app in NSWorkspace.shared.urlsForApplications(toOpen: url) where !seen.contains(app.path) {
+        for app in NSWorkspace.shared.urlsForApplications(toOpen: first) where !seen.contains(app.path) && opensAll(app) {
             seen.insert(app.path)
             out.append(app)
             if out.count >= 24 { break }
