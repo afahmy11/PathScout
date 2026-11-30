@@ -167,6 +167,9 @@ struct FileContextMenu: View {
         if urls.contains(where: FileOps.isArchive) {
             Button("Decompress") { model.decompress(urls) }
         }
+        if PDFMaker.canCreate(from: urls) {
+            Button(single ? "Create PDF from “\(first.lastPathComponent)”" : "Create PDF from \(urls.count) Files") { model.createPDF(urls) }
+        }
         Divider()
 
         Button("Copy") { model.copyToPasteboard(urls) }

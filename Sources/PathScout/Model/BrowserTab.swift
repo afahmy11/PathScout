@@ -6,11 +6,17 @@ import Observation
 @Observable
 final class BrowserTab: Identifiable {
     let id = UUID()
-    private(set) var url: URL
+    private(set) var url: URL {
+        didSet { if url != oldValue { renamingURL = nil } }
+    }
     private(set) var items: [FileItem] = []
     /// `items` after hidden-file filtering, the filter field and sorting.
     private(set) var displayed: [FileItem] = []
     var selection: Set<URL> = []
+    /// List view: the row whose name is being edited in place.
+    var renamingURL: URL?
+    /// Rows to select once they appear in the list (e.g. a renamed file inside an expanded folder).
+    @ObservationIgnored private var selectWhenListed: Set<String> = []
     var viewMode: ViewMode {
         didSet { if viewMode != oldValue { columnTrail = [] } }
     }
@@ -254,6 +260,29 @@ final class BrowserTab: Identifiable {
         }
     }
 
+    /// Selects these items as soon as they show up in the list view's rows.
+    func selectWhenListed(_ urls: [URL]) {
+        selectWhenListed = Set(urls.map(Self.resolvedKey))
+    }
+
+    /// Resolves the parent folder (the item itself may not exist yet, e.g. a rename in progress).
+    private static func resolvedKey(_ url: URL) -> String {
+        url.deletingLastPathComponent().resolvingSymlinksInPath().appendingPathComponent(url.lastPathComponent).path
+    }
+
+    private func applyPendingRowSelection() {
+        guard !selectWhenListed.isEmpty else { return }
+        // The same folder can be spelled two ways (/private/tmp vs /tmp), so compare resolved paths,
+        // only for rows whose name matches.
+        let names = Set(selectWhenListed.map { ($0 as NSString).lastPathComponent })
+        let found = listRows.filter {
+            names.contains($0.name) && selectWhenListed.contains(Self.resolvedKey($0.url))
+        }.map(\.url)
+        guard !found.isEmpty else { return }
+        selectWhenListed = []
+        selection = Set(found)
+    }
+
     private func rebuildRows() {
         var rows: [FileItem] = []
         var seen = Set<URL>()
@@ -269,6 +298,7 @@ final class BrowserTab: Identifiable {
         }
         add(displayed, depth: 0)
         listRows = rows
+        applyPendingRowSelection()
     }
 
     // MARK: Selection helpers

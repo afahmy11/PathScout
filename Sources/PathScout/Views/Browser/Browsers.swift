@@ -15,7 +15,10 @@ struct ListBrowser: View {
                     item: item,
                     expanded: tab.isExpanded(item),
                     dimmed: item.isHidden || model.cutURLs.contains(item.url),
-                    toggle: { tab.toggleExpanded(item) })
+                    toggle: { tab.toggleExpanded(item) },
+                    renaming: tab.renamingURL == item.url,
+                    commitRename: { model.commitInlineRename(item.url, in: tab, to: $0) },
+                    cancelRename: { model.cancelInlineRename(in: tab) })
                 .compactRow()
             }
             .width(min: 160, ideal: 300)
@@ -109,6 +112,21 @@ struct ListBrowser: View {
             },
             currentFolder: { tab.url },
             perform: { urls, folder in model.handleDrop(urls, into: folder) }))
+        // Clicking the name of the (only) selected row renames it in place, like Finder.
+        .background(OutlineClickToRename(
+            nameOffset: { row in
+                let rows = tab.listRows
+                return rows.indices.contains(row) ? CGFloat(rows[row].depth) * 18 + 40 : 40
+            },
+            onRename: { row in
+                let rows = tab.listRows
+                guard rows.indices.contains(row), tab.renamingURL == nil else { return }
+                model.beginInlineRename(rows[row].url, in: tab)
+            }))
+        .onChange(of: tab.selection) { _, selection in
+            // Selecting something else ends an in-place rename (the field commits as it loses focus).
+            if let renaming = tab.renamingURL, selection != [renaming] { tab.renamingURL = nil }
+        }
         .onChange(of: columns) { _, value in ListColumnsStore.save(value) }
         .onReceive(NotificationCenter.default.publisher(for: ListColumnsStore.resetNotification)) { _ in
             columns = TableColumnCustomization<FileItem>()
@@ -138,6 +156,9 @@ struct OutlineNameCell: View {
     let expanded: Bool
     let dimmed: Bool
     let toggle: () -> Void
+    var renaming = false
+    var commitRename: (String) -> Void = { _ in }
+    var cancelRename: () -> Void = {}
 
     var body: some View {
         HStack(spacing: 4) {
@@ -169,11 +190,15 @@ struct OutlineNameCell: View {
                             .offset(x: -1, y: 1)
                     }
                 }
-            Text(item.name)
-                .font(nameFont)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            TagDots(tags: item.tags)
+            if renaming {
+                InlineRenameField(item: item, onCommit: commitRename, onCancel: cancelRename)
+            } else {
+                Text(item.name)
+                    .font(nameFont)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                TagDots(tags: item.tags)
+            }
         }
         .opacity(dimmed ? 0.5 : 1)
     }

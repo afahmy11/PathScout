@@ -167,6 +167,18 @@ final class WindowModel {
                     }
                 }
             }
+            if let i = CommandLine.arguments.firstIndex(of: "--test-menu"), i + 1 < CommandLine.arguments.count {
+                let name = CommandLine.arguments[i + 1]
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    MainActor.assumeIsolated { DebugMenu.run(rowName: name, model: self) }
+                }
+            }
+            if let i = CommandLine.arguments.firstIndex(of: "--test-rename"), i + 3 < CommandLine.arguments.count {
+                let a = CommandLine.arguments
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    MainActor.assumeIsolated { DebugRename.run(rowName: a[i + 1], how: a[i + 2], newBase: a[i + 3], model: self) }
+                }
+            }
             if let sheetName = opts.sheet { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { self.openDebugSheet(sheetName) } } }
         }
     }
@@ -482,9 +494,37 @@ final class WindowModel {
     func promptNewFolder() { sheet = .newFolder(activeTab.workingDirectory) }
     func promptNewFile() { sheet = .newFile(activeTab.workingDirectory) }
 
+    /// Rename the selection: in place in the list view (one item), otherwise the Rename sheet.
     func beginRename() {
         let urls = selectedURLs
-        if urls.count == 1 { sheet = .rename(urls[0]) } else if urls.count > 1 { sheet = .batchRename(urls) }
+        if urls.count == 1, activeTab.viewMode == .list, activeTab.listRows.contains(where: { $0.url == urls[0] }) {
+            beginInlineRename(urls[0], in: activeTab)
+        } else if urls.count == 1 {
+            sheet = .rename(urls[0])
+        } else if urls.count > 1 {
+            sheet = .batchRename(urls)
+        }
+    }
+
+    func beginInlineRename(_ url: URL, in tab: BrowserTab) {
+        tab.selection = [url]
+        tab.renamingURL = url
+    }
+
+    /// Ends an in-place rename; renames the item if the name changed.
+    /// (The field also commits when it loses focus, which may be after the rename was already
+    /// ended by selecting another row, so this doesn't require `renamingURL` to still be `url`.)
+    func commitInlineRename(_ url: URL, in tab: BrowserTab, to raw: String) {
+        if tab.renamingURL == url { tab.renamingURL = nil }
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name != url.lastPathComponent else { return }
+        let dest = url.deletingLastPathComponent().appendingPathComponent(name)
+        tab.selectWhenListed([dest])
+        rename(url, to: name)
+    }
+
+    func cancelInlineRename(in tab: BrowserTab) {
+        tab.renamingURL = nil
     }
 
     func createFolder(named name: String, in dir: URL) {
@@ -535,6 +575,13 @@ final class WindowModel {
         let list = targets(urls)
         guard !list.isEmpty else { return }
         run("Compressing…") { [try FileOps.compress(list)] }
+    }
+
+    /// One PDF of the files in order (images and text files as pages), saved next to the first one.
+    func createPDF(_ urls: [URL]? = nil) {
+        let list = targets(urls)
+        guard PDFMaker.canCreate(from: list) else { return }
+        run("Creating PDF…") { [try PDFMaker.create(from: list)] }
     }
 
     func decompress(_ urls: [URL]? = nil) {
@@ -724,6 +771,7 @@ final class WindowModel {
         case "duplicates": openFindDuplicates()
         case "listing": openDirectoryListing()
         case "goto": sheet = .goToFolder
+        case "rename": if let u = selectedURLs.first ?? activeTab.displayed.first?.url { sheet = .rename(u) }
         default: break
         }
     }

@@ -28,7 +28,7 @@ To browse protected folders (Desktop, Documents, external drives, Mail data…) 
 | Shelves | Right shelf (two stacked slots), bottom shelf and sidebar slot; each can show any module, drag to resize. Move a module with the sidebar icon in its header (or View › Preview in Sidebar, ⌥⌘P). The layout is remembered |
 | Modules | Preview (Quick Look, with Copy Text/Image/PDF/File and Edit: text files open in a built-in editor with Save/Revert, other files in their default app), Info (sizes, dates, owner, permissions, inode, xattrs, image size), Permissions (rwx editor + lock), Hex Viewer, Terminal (runs zsh in the current folder; `cd` moves the browser), Size Browser (what is using space), Drop Stack |
 | File operations | New folder/file, New folder with selection, rename, duplicate, alias, symbolic link, compress/decompress (zip, tar.*), copy/cut/paste, drag and drop (⌥ forces copy), move to trash, tags, Open With, Reveal in Finder, Open in Terminal, Copy Path |
-| Tools | Batch Rename (replace/regex, prefix/suffix, case, numbering, live preview with clash detection), Compare & Synchronize Folders, Find Duplicates (SHA-256), Directory Listing (copy/save), Select by Pattern (wildcard/contains/regex), Go to Folder |
+| Tools | Batch Rename (replace/regex, prefix/suffix, case, numbering, live preview with clash detection), Compare & Synchronize Folders, Find Duplicates (SHA-256), Directory Listing (copy/save), Select by Pattern (wildcard/contains/regex), Go to Folder, Create PDF from images and text files (one page per image, text flows over A4 pages, PDFs merged) |
 | Services | Right-click files or a folder (or empty space for the current folder) › Services: the same macOS Services and Quick Actions Finder offers for those items, grouped like Finder, honouring the ones switched off in Keyboard › Keyboard Shortcuts › Services |
 | Session | Windows reopen as you left them: panes, tabs and their folders, view, sort, icon size, hidden files, shelves, splits, modules, window size; list column widths/order are remembered too |
 | Look | Path Finder 26's own settings: system font 13 pt lists, monochrome sidebar glyphs, 11 pt modules, Menlo 11 text/hex/terminal, Size Browser with 32 pt icons and bold names |
@@ -43,7 +43,7 @@ To browse protected folders (Desktop, Documents, external drives, Mail data…) 
 | Open / enclosing folder | ⌘O or ⌘↓ / ⌘↑ |
 | Back / forward | ⌘[ / ⌘] |
 | List / Icons / Columns | ⌘1 / ⌘2 / ⌘3 |
-| Rename | ↩ |
+| Rename (in place in list view; or click the selected name) | ↩ |
 | Quick Look | Space or ⌘Y |
 | Get Info | ⌘I |
 | Duplicate / alias | ⌘D / ⌃⌘A |
@@ -75,7 +75,7 @@ Launches with state-changing flags (`--path`, `--view`, `--selftest`…) never r
 
 `--perform-service "<title>" <path>` runs one Service on a file (for testing).
 
-`--sheet batchRename|compare|duplicates|listing|goto` opens a tool sheet at launch; `--sidebar <module>`, `--select <name>` and `--edit` set up the sidebar slot, selection and editor.
+`--sheet batchRename|compare|duplicates|listing|goto|rename` opens a tool sheet at launch; `--sidebar <module>`, `--select <name>` and `--edit` set up the sidebar slot, selection and editor.
 
 ## Not included (compared with Path Finder)
 

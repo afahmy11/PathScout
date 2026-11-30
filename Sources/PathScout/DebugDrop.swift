@@ -115,3 +115,101 @@ enum DebugDrop {
         }
     }
 }
+
+/// `--test-menu <row name>` right-clicks a list row (a synthetic event sent through the outline
+/// view's `menu(for:)`) and prints the context menu it gets back.
+@MainActor
+enum DebugMenu {
+    static func run(rowName: String, model: WindowModel) {
+        func findTable(_ v: NSView) -> NSOutlineView? {
+            if let t = v as? NSOutlineView { return t }
+            for s in v.subviews { if let t = findTable(s) { return t } }
+            return nil
+        }
+        guard let window = model.window, let root = window.contentView, let outline = findTable(root) else {
+            print("test-menu: no list outline view"); exit(1)
+        }
+        print("test-menu: data source \(type(of: outline.dataSource as Any)) delegate \(type(of: outline.delegate as Any))")
+        guard let r = model.activeTab.listRows.firstIndex(where: { $0.name == rowName }) else {
+            print("test-menu: no row \(rowName)"); exit(1)
+        }
+        let rect = outline.rect(ofRow: r)
+        let point = outline.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else { exit(1) }
+        let menu = outline.menu(for: event)
+        menu?.update()
+        print("test-menu: \(menu.map { "\($0.items.count) items: " + $0.items.map { $0.isSeparatorItem ? "—" : $0.title }.joined(separator: " | ") } ?? "NO MENU")")
+        fflush(stdout)
+        exit(0)
+    }
+}
+
+/// `--test-rename <row name> <click|unselected-click|double-click|key> <new base name>` starts a
+/// rename the way a user would (real mouse events through the event queue, or the Return-key
+/// command), prints what the field selected, types the new base name and presses Return.
+@MainActor
+enum DebugRename {
+    static func run(rowName: String, how: String, newBase: String, model: WindowModel) {
+        func findTable(_ v: NSView) -> NSOutlineView? {
+            if let t = v as? NSOutlineView { return t }
+            for s in v.subviews { if let t = findTable(s) { return t } }
+            return nil
+        }
+        let tab = model.activeTab
+        guard let window = model.window, let root = window.contentView, let outline = findTable(root),
+              let r = tab.listRows.firstIndex(where: { $0.name == rowName }) else { print("test-rename: setup failed"); exit(1) }
+        let url = tab.listRows[r].url
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(outline)
+        tab.selection = how == "unselected-click" ? [] : [url]
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            MainActor.assumeIsolated {
+                if how == "key" {
+                    model.beginRename()
+                } else {
+                    let col = outline.tableColumns.firstIndex { $0.title == "Name" } ?? 0
+                    let cell = outline.frameOfCell(atColumn: col, row: r)
+                    let p = outline.convert(NSPoint(x: cell.minX + 70, y: cell.midY), to: nil)
+                    let clicks = how == "double-click" ? 2 : 1
+                    for n in 1...clicks {
+                        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                            if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                          windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: n, pressure: 1) {
+                                NSApp.postEvent(e, atStart: false)
+                            }
+                        }
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval + 1.0) {
+                    MainActor.assumeIsolated {
+                        let editing = tab.renamingURL != nil
+                        print("test-rename: \(how) → renaming=\(editing)")
+                        guard editing, let editor = window.firstResponder as? NSTextView else {
+                            if editing { print("test-rename: field has no keyboard focus (\(type(of: window.firstResponder as Any)))") }
+                            fflush(stdout); exit(0)
+                        }
+                        print("test-rename: selected “\((editor.string as NSString).substring(with: editor.selectedRange()))” of “\(editor.string)”")
+                        if newBase == "<hold>" { return }   // leave the field open (for --snapshot)
+                        if newBase == "<esc>" {
+                            editor.insertText("typed-then-cancelled", replacementRange: editor.selectedRange())
+                            editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+                        } else {
+                            editor.insertText(newBase, replacementRange: editor.selectedRange())
+                            editor.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                            MainActor.assumeIsolated {
+                                let names = (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)) ?? []
+                                print("test-rename: folder now has \(names.sorted()); selected \(tab.selection.map(\.lastPathComponent)); list focused=\(window.firstResponder === outline)")
+                                fflush(stdout); exit(0)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

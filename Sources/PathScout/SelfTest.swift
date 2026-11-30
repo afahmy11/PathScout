@@ -1,4 +1,5 @@
 import AppKit
+import PDFKit
 
 /// `PathScout --selftest <empty scratch folder>` runs the file-operation engine against real files,
 /// prints PASS/FAIL per check and exits with the number of failures.
@@ -279,6 +280,49 @@ enum SelfTest {
             check("sort key round-trips", SortKeys.key(of: cmp) == "size" && cmp.order == .reverse)
         }
         check("missing folder falls back to nearest parent", existingFolder(root.path + "/gone/deeper").path == root.path)
+
+        // Rename selects the name without its extension
+        func sel(_ n: String, folder: Bool = false) -> String { (n as NSString).substring(with: renameSelection(for: n, isFolder: folder)) }
+        check("rename: selects base name", sel("report.final.pdf") == "report.final")
+        check("rename: no extension selects all", sel("README") == "README" && sel(".zshrc") == ".zshrc")
+        check("rename: folders select the whole name", sel("Photos 2024.backup", folder: true) == "Photos 2024.backup")
+
+        // Create PDF from files
+        do {
+            let pdfDir = root.appendingPathComponent("PDF", isDirectory: true)
+            try? fm.createDirectory(at: pdfDir, withIntermediateDirectories: true)
+            let wide = pdfDir.appendingPathComponent("wide.png")
+            let image = NSImage(size: NSSize(width: 400, height: 200), flipped: false) { r in
+                NSColor.systemBlue.setFill(); r.fill(); return true
+            }
+            if let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                try? rep.representation(using: .png, properties: [:])?.write(to: wide)
+            }
+            let short = pdfDir.appendingPathComponent("short.txt")
+            try? write("First page marker\nHello PDF", short)
+            let long = pdfDir.appendingPathComponent("long.txt")
+            try? write((1...400).map { "Line \($0) of a long text file" }.joined(separator: "\n") + "\nEND MARKER", long)
+            let binary = pdfDir.appendingPathComponent("blob.bin")
+            try? Data([0, 1, 2, 0, 255]).write(to: binary)
+
+            check("pdf: offered for images and text", PDFMaker.canCreate(from: [wide, short, long]))
+            check("pdf: not offered with a non-text file", !PDFMaker.canCreate(from: [short, binary]))
+            check("pdf: not offered for a folder", !PDFMaker.canCreate(from: [pdfDir]))
+            let made = try? PDFMaker.create(from: [wide, short, long])
+            let doc = made.flatMap { PDFDocument(url: $0) }
+            check("pdf: named Combined.pdf next to the files", made?.lastPathComponent == "Combined.pdf" && made?.deletingLastPathComponent().path == pdfDir.path)
+            // 1 image page + 1 short text page + several pages for 400 lines.
+            check("pdf: one page per image, text flows over pages", (doc?.pageCount ?? 0) >= 4)
+            check("pdf: wide image gets a landscape page", (doc?.page(at: 0)?.bounds(for: .mediaBox).width ?? 0) > (doc?.page(at: 0)?.bounds(for: .mediaBox).height ?? 0))
+            check("pdf: pages in selection order", doc?.page(at: 1)?.string?.contains("First page marker") == true
+                && doc?.page(at: (doc?.pageCount ?? 1) - 1)?.string?.contains("END MARKER") == true)
+            let single = try? PDFMaker.create(from: [short])
+            check("pdf: single file named after it", single?.lastPathComponent == "short.pdf")
+            if let made {
+                let merged = try? PDFMaker.create(from: [made, wide])
+                check("pdf: existing PDFs are merged in", merged.flatMap { PDFDocument(url: $0)?.pageCount } == (doc?.pageCount ?? 0) + 1)
+            }
+        }
 
         // Trash
         try? FileOps.trash([a.appendingPathComponent("Notes.md")])

@@ -16,7 +16,8 @@ struct ToolSheetView: View {
                 model.createFile(named: $0, in: dir)
             }
         case .rename(let url):
-            NameSheet(title: "Rename", message: url.deletingLastPathComponent().tildePath, initial: url.lastPathComponent, actionTitle: "Rename") {
+            NameSheet(title: "Rename", message: url.deletingLastPathComponent().tildePath, initial: url.lastPathComponent, actionTitle: "Rename",
+                      selection: renameSelection(for: url.lastPathComponent, isFolder: isBrowsableFolder(url))) {
                 model.rename(url, to: $0)
             }
         case .batchRename(let urls):
@@ -42,8 +43,11 @@ struct NameSheet: View {
     var message: String = ""
     let initial: String
     let actionTitle: String
+    /// Initially selected part of the name (default: all of it).
+    var selection: NSRange? = nil
     let onCommit: (String) -> Void
     @State private var text = ""
+    @State private var ready = false
     @Environment(\.dismiss) private var dismiss
 
     private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -52,10 +56,14 @@ struct NameSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.headline)
             if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
-            TextField("Name", text: $text)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 360)
-                .onSubmit(commit)
+            if ready {
+                NameTextField(text: $text,
+                              selection: selection ?? NSRange(location: 0, length: (text as NSString).length),
+                              onSubmit: commit, onCancel: { dismiss() })
+                    .frame(width: 360, height: 22)
+            } else {
+                Color.clear.frame(width: 360, height: 22)
+            }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
@@ -66,7 +74,10 @@ struct NameSheet: View {
             }
         }
         .padding(20)
-        .onAppear { text = initial }
+        .onAppear {
+            text = initial
+            ready = true
+        }
     }
 
     private func commit() {
