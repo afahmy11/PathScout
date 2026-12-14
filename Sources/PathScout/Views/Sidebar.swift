@@ -76,7 +76,7 @@ struct SidebarView: View {
         .listStyle(.sidebar)
         // Path Finder's sidebar: small rows, grey monochrome icons.
         .environment(\.sidebarRowSize, .small)
-        .dropDestination(for: URL.self) { urls, _ in
+        .fileDrop { urls in
             let folders = urls.map(\.normalizedFileURL).filter(dirExists)
             folders.forEach(store.addFavorite)
             return !folders.isEmpty
@@ -147,7 +147,7 @@ struct BookmarksBar: View {
                             Divider()
                             Button("Remove Bookmark") { store.removeBookmark(url) }
                         }
-                        .dropDestination(for: URL.self) { urls, _ in
+                        .fileDrop { urls in
                             dirExists(url) ? model.handleDrop(urls, into: url) : false
                         }
                     }
@@ -164,7 +164,7 @@ struct BookmarksBar: View {
         .font(.system(size: 12))
         .frame(height: 26)
         .background(.bar)
-        .dropDestination(for: URL.self) { urls, _ in
+        .fileDrop { urls in
             urls.map(\.normalizedFileURL).forEach(store.addBookmark)
             return !urls.isEmpty
         }

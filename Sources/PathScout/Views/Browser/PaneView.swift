@@ -228,7 +228,7 @@ struct PathBar: View {
                                         FolderMenu.popUp(for: url, includeHidden: tab.showHidden) { tab.navigate(to: $0) }
                                     }
                                 )
-                                .dropDestination(for: URL.self) { urls, _ in model.handleDrop(urls, into: url) }
+                                .fileDrop { urls in model.handleDrop(urls, into: url) }
                                 .id(i)
                             }
                         }

@@ -224,3 +224,90 @@ enum DebugRename {
         }
     }
 }
+
+extension DebugDrop {
+    /// `--test-view-drop <source row> <target folder>`: drops a row's own drag data onto a folder in
+    /// the icon or column view, through the SwiftUI view that accepts drops there.
+    static func runOnView(source: String, targetName: String, model: WindowModel) {
+        let tab = model.activeTab
+        guard let window = model.window, let root = window.contentView,
+              let src = tab.displayed.first(where: { $0.name == source }) else { print("test-view-drop: setup failed"); exit(1) }
+        // Find the target folder's icon by its accessibility label/text.
+        func find(_ v: NSView) -> NSView? {
+            if (v.accessibilityLabel() ?? "") == targetName || (v as? NSTextField)?.stringValue == targetName { return v }
+            for c in v.subviews { if let f = find(c) { return f } }
+            return nil
+        }
+        var point: NSPoint?
+        if let label = find(root) {
+            point = label.convert(NSPoint(x: label.bounds.midX, y: label.bounds.midY), to: nil)
+        }
+        if point == nil, let p = CommandLine.arguments.firstIndex(of: "--at").map({ CommandLine.arguments[$0 + 1] }) {
+            let xy = p.split(separator: ",").compactMap { Double($0) }
+            point = NSPoint(x: xy[0], y: root.bounds.height - xy[1])
+        }
+        guard let point else { print("test-view-drop: target not found; pass --at x,y (window points from top-left)"); exit(1) }
+        // The deepest view under the point that accepts file drags (SwiftUI registers them on its
+        // hosting views, which may sit above the window's content view).
+        var candidates: [NSView] = []
+        func collect(_ v: NSView) {
+            if !v.registeredDraggedTypes.isEmpty, v.convert(v.bounds, to: nil).contains(point) { candidates.append(v) }
+            v.subviews.forEach(collect)
+        }
+        collect(root.superview ?? root)
+        print("test-view-drop: drop views \(candidates.map { "\(type(of: $0)) \($0.registeredDraggedTypes.count)" }) window \(type(of: window)) contentView \(type(of: root))")
+        guard let dest = candidates.last, let target = dest as? NSDraggingDestination else { print("test-view-drop: no drop view"); exit(1) }
+        let info = FakeDrag(writers: [src.url as NSURL], window: window, location: point, mask: .copy)
+        let entered = target.draggingEntered?(info) ?? []
+        let updated = target.draggingUpdated?(info) ?? entered
+        let prepared = target.prepareForDragOperation?(info) ?? true
+        let performed = target.performDragOperation?(info) ?? false
+        target.concludeDragOperation?(info)
+        print("test-view-drop: view \(type(of: dest)) entered=\(entered.rawValue) updated=\(updated.rawValue) prepared=\(prepared) performed=\(performed)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            print("test-view-drop: \(src.name) \(FileManager.default.fileExists(atPath: src.url.path) ? "still in place" : "MOVED")")
+            fflush(stdout)
+            exit(0)
+        }
+    }
+}
+
+/// `--test-cut <row> <folder row>`: selects the row, sends Cut (⌘X) through the responder chain,
+/// opens the folder and sends Paste (⌘V), then reports whether the file moved.
+@MainActor
+enum DebugCut {
+    static func run(rowName: String, folderName: String, model: WindowModel) {
+        let tab = model.activeTab
+        guard let window = model.window, let src = tab.displayed.first(where: { $0.name == rowName }),
+              let folder = tab.displayed.first(where: { $0.name == folderName }) else { print("test-cut: setup failed"); exit(1) }
+        func findTable(_ v: NSView) -> NSView? {
+            if v is NSTableView || v is NSCollectionView { return v }
+            for s in v.subviews { if let t = findTable(s) { return t } }
+            return nil
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        if let t = findTable(window.contentView!) { window.makeFirstResponder(t) }
+        tab.selection = [src.url]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            let cut = NSApp.sendAction(Selector(("cut:")), to: nil, from: nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                let pb = NSPasteboard.general
+                let urls = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+                print("test-cut: cut sent=\(cut) types=\(pb.types?.map(\.rawValue) ?? []) urls=\(urls.map(\.path))")
+                tab.navigate(to: folder.browseURL)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    if let t = findTable(window.contentView!) { window.makeFirstResponder(t) }
+                    let paste = NSApp.sendAction(Selector(("paste:")), to: nil, from: nil)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                        let gone = !FileManager.default.fileExists(atPath: src.url.path)
+                        let arrived = FileManager.default.fileExists(atPath: folder.browseURL.appendingPathComponent(src.name).path)
+                        print("test-cut: paste sent=\(paste) original \(gone ? "removed" : "STILL THERE") copy in folder=\(arrived)")
+                        fflush(stdout)
+                        exit(0)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -618,7 +618,7 @@ struct DropStackModule: View {
             .disabled(model.dropStack.isEmpty)
             .padding(6)
         }
-        .dropDestination(for: URL.self) { urls, _ in
+        .fileDrop { urls in
             model.addToDropStack(urls)
             return !urls.isEmpty
         }

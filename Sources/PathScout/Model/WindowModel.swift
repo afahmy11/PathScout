@@ -179,6 +179,18 @@ final class WindowModel {
                     MainActor.assumeIsolated { DebugRename.run(rowName: a[i + 1], how: a[i + 2], newBase: a[i + 3], model: self) }
                 }
             }
+            if let i = CommandLine.arguments.firstIndex(of: "--test-cut"), i + 2 < CommandLine.arguments.count {
+                let a = CommandLine.arguments
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    MainActor.assumeIsolated { DebugCut.run(rowName: a[i + 1], folderName: a[i + 2], model: self) }
+                }
+            }
+            if let i = CommandLine.arguments.firstIndex(of: "--test-view-drop"), i + 2 < CommandLine.arguments.count {
+                let a = CommandLine.arguments
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    MainActor.assumeIsolated { DebugDrop.runOnView(source: a[i + 1], targetName: a[i + 2], model: self) }
+                }
+            }
             if let sheetName = opts.sheet { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { self.openDebugSheet(sheetName) } } }
         }
     }
@@ -618,7 +630,8 @@ final class WindowModel {
     @discardableResult
     func handleDrop(_ dropped: [URL], into dir: URL) -> Bool {
         let destPath = dir.standardizedFileURL.path
-        let sources = dropped.map(\.normalizedFileURL).filter { u in
+        if CommandLine.arguments.contains("--log-drops") { print("drop: received \(dropped.map(\.path)) into \(dir.lastPathComponent)") }
+        let sources = InternalDrag.originals(dropped).map(\.normalizedFileURL).filter { u in
             u.isFileURL
                 && u.standardizedFileURL.path != destPath
                 && u.deletingLastPathComponent().standardizedFileURL.path != destPath
@@ -644,11 +657,21 @@ final class WindowModel {
         cutURLs = cut ? Set(list) : []
     }
 
-    /// Item providers for SwiftUI's Copy/Cut commands.
+    /// Item providers for SwiftUI's Copy/Cut commands (⌘C/⌘X). SwiftUI turns file providers into
+    /// temporary copies of the files (in ~/Library/Caches/com.apple.SwiftUI.Drag-…), so pasting
+    /// after ⌘X moved that copy and left the original behind. Right after SwiftUI has written the
+    /// clipboard, it is rewritten with the files' own URLs, as the context menu's Copy/Cut do.
     func pasteboardProviders(cut: Bool) -> [NSItemProvider] {
         let list = selectedURLs
+        guard !list.isEmpty else { return [] }
+        InternalDrag.note(list)
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.copyToPasteboard(list, cut: cut) } }
         cutURLs = cut ? Set(list) : []
-        return list.compactMap { NSItemProvider(contentsOf: $0) }
+        return list.map { url in
+            let provider = NSItemProvider(object: url as NSURL)
+            provider.suggestedName = url.lastPathComponent
+            return provider
+        }
     }
 
     var canPaste: Bool {
@@ -658,8 +681,9 @@ final class WindowModel {
     func paste(into dir: URL? = nil) {
         let dest = dir ?? activeTab.workingDirectory
         let pb = NSPasteboard.general
-        guard let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-              !urls.isEmpty else { return }
+        guard let read = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+              !read.isEmpty else { return }
+        let urls = InternalDrag.originals(read)
         let paths = Set(urls.map(\.standardizedFileURL.path))
         let isCut = !cutURLs.isEmpty && Set(cutURLs.map(\.standardizedFileURL.path)) == paths
         if isCut {

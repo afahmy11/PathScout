@@ -57,6 +57,8 @@ struct ListBrowser: View {
                 TableRow(item)
                     .itemProvider { Self.dragProvider(item.url) }
                     .dropDestination(for: URL.self) { urls in
+                        // File drags are handled by OutlineDropHook before this; handleDrop also maps
+                        // any temporary copy SwiftUI hands over back to the original.
                         _ = model.handleDrop(urls, into: item.expandable ? item.browseURL : item.url.deletingLastPathComponent())
                     }
             }
@@ -136,6 +138,7 @@ struct ListBrowser: View {
     /// Drags carry a plain file reference (not a file promise), so Finder and the other pane move
     /// or copy the real file instead of receiving a promised copy.
     static func dragProvider(_ url: URL) -> NSItemProvider {
+        InternalDrag.note([url])
         let provider = NSItemProvider(object: url as NSURL)
         provider.suggestedName = url.lastPathComponent
         return provider
@@ -253,7 +256,7 @@ struct IconBrowser: View {
                     )
                     .onTapGesture { click(item) }
                     .onDrag { ListBrowser.dragProvider(item.url) }
-                    .dropDestination(for: URL.self) { urls, _ in
+                    .fileDrop { urls in
                         model.handleDrop(urls, into: item.expandable ? item.browseURL : tab.url)
                     }
                     .contextMenu {
@@ -267,7 +270,7 @@ struct IconBrowser: View {
         .contentShape(Rectangle())
         .onTapGesture { tab.selection = [] }
         .contextMenu { FileContextMenu(model: model, tab: tab, urls: []) }
-        .dropDestination(for: URL.self) { urls, _ in model.handleDrop(urls, into: tab.url) }
+        .fileDrop { urls in model.handleDrop(urls, into: tab.url) }
         .focusable()
         .focusEffectDisabled()
         .onKeyPress(.space) {
@@ -457,7 +460,7 @@ struct ColumnList: View {
         } primaryAction: { urls in
             model.open(Array(urls))
         }
-        .dropDestination(for: URL.self) { urls, _ in model.handleDrop(urls, into: dir) }
+        .fileDrop { urls in model.handleDrop(urls, into: dir) }
         .task(id: "\(dir.path)#\(tab.showHidden)#\(tab.reloadCounter)") {
             guard index > 0 else { return }
             loaded = await DirectoryLoader.loadSorted(dir, showHidden: tab.showHidden, foldersFirst: Prefs.d.bool(forKey: Prefs.foldersFirst))

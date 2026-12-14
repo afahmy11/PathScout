@@ -287,6 +287,16 @@ enum SelfTest {
         check("rename: no extension selects all", sel("README") == "README" && sel(".zshrc") == ".zshrc")
         check("rename: folders select the whole name", sel("Photos 2024.backup", folder: true) == "Photos 2024.backup")
 
+        // SwiftUI's temporary copies of dragged / cut files map back to the originals
+        do {
+            let original = root.appendingPathComponent("moved-by-drag.txt")
+            InternalDrag.note([original])
+            let copy = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Caches/com.apple.SwiftUI.Drag-TEST/moved-by-drag.txt")
+            let other = URL(fileURLWithPath: "/tmp/moved-by-drag.txt")
+            check("drag copy maps to original", InternalDrag.originals([copy]) == [original])
+            check("real paths are left alone", InternalDrag.originals([other]) == [other])
+        }
+
         // Create PDF from files
         do {
             let pdfDir = root.appendingPathComponent("PDF", isDirectory: true)

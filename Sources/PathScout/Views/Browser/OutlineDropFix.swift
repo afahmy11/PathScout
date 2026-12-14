@@ -32,7 +32,7 @@ final class ListDropHandler {
 
     static func fileURLs(from info: NSDraggingInfo) -> [URL] {
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
-        return (urls ?? []).map(\.normalizedFileURL)
+        return InternalDrag.originals(urls ?? []).map(\.normalizedFileURL)
     }
 
     /// The operation to show: move on the same volume, copy across volumes or with ⌥, limited to what
