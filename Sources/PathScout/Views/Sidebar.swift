@@ -47,7 +47,7 @@ struct SidebarView: View {
 
             Section(isExpanded: $devicesExpanded) {
                 ForEach(store.volumes, id: \.self) { url in
-                    SidebarRow(url: url, detail: freeSpace(url))
+                    SidebarRow(url: url, detail: store.freeSpace[url])
                         .tag(url)
                         .contextMenu {
                             Button("Open in New Tab") { model.activePane.addTab(url: url) }
@@ -81,13 +81,6 @@ struct SidebarView: View {
             folders.forEach(store.addFavorite)
             return !folders.isEmpty
         }
-    }
-
-    private func freeSpace(_ url: URL) -> String? {
-        guard let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]) else { return nil }
-        if let free = v.volumeAvailableCapacityForImportantUsage { return Fmt.size(free) + " free" }
-        if let free = v.volumeAvailableCapacity { return Fmt.size(Int64(free)) + " free" }
-        return nil
     }
 
     private func eject(_ url: URL) {

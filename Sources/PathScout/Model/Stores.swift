@@ -37,8 +37,14 @@ final class PlacesStore {
     var bookmarks: [URL] { didSet { Self.save(bookmarks, key: "bookmarks") } }
     var recents: [URL] { didSet { Self.save(recents, key: "recents") } }
     private(set) var volumes: [URL] = []
+    /// "123 GB free" per volume, for the sidebar. Measured off the main thread, because
+    /// the "important usage" capacity is slow to compute and SwiftUI redraws the sidebar
+    /// rows many times a second while a context menu is open.
+    private(set) var freeSpace: [URL: String] = [:]
 
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var freeSpaceTimer: Timer?
+    @ObservationIgnored private var measuringFreeSpace = false
 
     private init() {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -67,12 +73,41 @@ final class PlacesStore {
                 MainActor.assumeIsolated { self?.refreshVolumes() }
             })
         }
+        freeSpaceTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshFreeSpace() }
+        }
     }
 
     func refreshVolumes() {
         let urls = FileManager.default.mountedVolumeURLs(
             includingResourceValuesForKeys: [.volumeLocalizedNameKey], options: [.skipHiddenVolumes]) ?? []
         volumes = urls.map(\.asDirectory)
+        refreshFreeSpace()
+    }
+
+    func refreshFreeSpace() {
+        guard !measuringFreeSpace else { return }
+        measuringFreeSpace = true
+        let urls = volumes
+        Task.detached(priority: .utility) {
+            var result: [URL: String] = [:]
+            for url in urls {
+                if let text = Self.freeSpaceText(url) { result[url] = text }
+            }
+            await MainActor.run { [result] in
+                self.measuringFreeSpace = false
+                // Assign only on change, so an unchanged reading doesn't redraw the sidebar.
+                if self.freeSpace != result { self.freeSpace = result }
+            }
+        }
+    }
+
+    private nonisolated static func freeSpaceText(_ url: URL) -> String? {
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]
+        guard let v = try? url.resourceValues(forKeys: keys) else { return nil }
+        if let free = v.volumeAvailableCapacityForImportantUsage { return Fmt.size(free) + " free" }
+        if let free = v.volumeAvailableCapacity { return Fmt.size(Int64(free)) + " free" }
+        return nil
     }
 
     func addFavorite(_ url: URL) {
