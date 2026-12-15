@@ -1,8 +1,20 @@
 import AppKit
 import SwiftUI
 
+/// Holds the window's model and creates it on first use. `@State` evaluates its initial
+/// value every time SwiftUI recreates the view, keeping only the first: `@State var model =
+/// WindowModel()` built and threw away a whole model (session, tabs, folder loads, watchers)
+/// on every scene update. Built inside the scene's update, those throwaway tabs' reads were
+/// tracked by the scene, so their folder loads finishing triggered the next scene update:
+/// an endless loop, plus stray session saves. The box is cheap to throw away.
+@MainActor
+private final class WindowModelBox {
+    lazy var model = WindowModel()
+}
+
 struct MainWindowView: View {
-    @State private var model = WindowModel()
+    @State private var box = WindowModelBox()
+    private var model: WindowModel { box.model }
 
     var body: some View {
         NavigationSplitView(columnVisibility: Binding(
@@ -18,7 +30,7 @@ struct MainWindowView: View {
         .navigationSubtitle(model.activeTab.url.tildePath)
         .toolbar { MainToolbar(model: model) }
         .focusedSceneValue(\.windowModel, model)
-        .sheet(item: $model.sheet) { sheet in
+        .sheet(item: Bindable(model).sheet) { sheet in
             ToolSheetView(model: model, sheet: sheet)
         }
         .alert("Something went wrong", isPresented: Binding(
