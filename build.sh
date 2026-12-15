@@ -26,7 +26,10 @@ swiftc -sdk "$SDK" -parse-as-library -swift-version 5 \
 
 if [ ! -f build/AppIcon.icns ]; then
   echo "→ Drawing icon…"
-  swift Scripts/make_icon.swift build/icon-1024.png
+  # Compiled rather than run with `swift`, whose script mode can exit without
+  # running anything (seen with the Command Line Tools on an Intel Mac).
+  swiftc -sdk "$SDK" Scripts/make_icon.swift -o build/make_icon
+  build/make_icon build/icon-1024.png
   ICONSET=build/AppIcon.iconset
   rm -rf "$ICONSET" && mkdir -p "$ICONSET"
   for s in 16 32 128 256 512; do
